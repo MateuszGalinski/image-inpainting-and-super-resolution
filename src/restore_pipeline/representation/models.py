@@ -39,7 +39,7 @@ class RepresentationModel(nn.Module):
 
 class ConvAutoencoder(RepresentationModel):
     def __init__(self, img_size = 256, in_channels = 3, out_channels = 3, latent_dim = 128) -> None:
-        super().__init__(img_size=img_size, latent_dim=latent_dim)
+        super().__init__(img_size=img_size, in_channels=in_channels, out_channels=out_channels, latent_dim=latent_dim)
         final_channels_count = 128
         final_img_size = img_size // 16
         flatten_in_size = final_channels_count * final_img_size * final_img_size 
@@ -74,8 +74,11 @@ class ConvAutoencoder(RepresentationModel):
         return x
 
 class ConvOnlyAutoencoder(RepresentationModel):
-    def __init__(self, img_size = 256, in_channels = 3, out_channels = 3, latent_channels = 8) -> None:
-        super().__init__(img_size=img_size, final_channels_count = latent_channels)
+    def __init__(self, img_size = 256, in_channels = 3, out_channels = 3, latent_channels = 8,
+                 final_channels_count: int | None = None) -> None:
+        if final_channels_count is not None:      # old name of latent_channels, still stored in older checkpoints
+            latent_channels = final_channels_count
+        super().__init__(img_size=img_size, in_channels=in_channels, out_channels=out_channels, latent_channels=latent_channels)
         final_channels_count = latent_channels
 
         self.encoder = nn.Sequential(
