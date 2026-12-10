@@ -254,6 +254,40 @@ class SimCLR(RepresentationModel):
         return h, self.projector(h)
 
 
+class DeepClusterEncoder(RepresentationModel):
+    """
+    DeepCluster (Caron et al., 2018) backbone: small VGG-style CNN -> global average pool -> MLP.
+    Its output is the representation. The pseudo-label classifier is not part of it (rebuilt every round).
+
+    in_channels: channels of the input images (3 = RGB).
+    sobel: True -> fixed, non-trainable first layer as in the paper: RGB -> grayscale -> 2 Sobel edge channels.
+           The model still takes RGB, so load_checkpoint / ClusterLabeler need no extra preprocessing.
+    """
+
+    SOBEL_MAX_RESPONSE = 4.0    # raw Sobel responses lie in [-4, 4]; rescaled to [0, 1] like SobelEdges (0.5 = no edge)
+
+    def __init__(self, in_channels: int = 3, feat_dim: int = 512, sobel: bool = False) -> None:
+        super().__init__(in_channels=in_channels, feat_dim=feat_dim, sobel=sobel)
+        self.sobel = sobel
+        conv_in = 2 if sobel else in_channels
+        self.conv = nn.Sequential(
+            *conv_bn_relu(conv_in, 64), nn.MaxPool2d(2),                            # 128 -> 64
+            *conv_bn_relu(64, 128), nn.MaxPool2d(2),                                # 64 -> 32
+            *conv_bn_relu(128, 256), *conv_bn_relu(256, 256), nn.MaxPool2d(2),     # 32 -> 16
+            *conv_bn_relu(256, 512), *conv_bn_relu(512, 512), nn.MaxPool2d(2),     # 16 -> 8
+            nn.AdaptiveAvgPool2d(1), nn.Flatten(),
+        )
+        self.mlp = nn.Sequential(nn.Linear(512, feat_dim), nn.ReLU(inplace=True))
+
+    def encode(self, x: torch.Tensor) -> torch.Tensor:
+        if self.sobel:
+            x = (to_sobel(x) + self.SOBEL_MAX_RESPONSE) / (2 * self.SOBEL_MAX_RESPONSE)
+        return self.mlp(self.conv(x))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.encode(x)
+
+
 # Class name -> class. Checkpoints store the name; load_checkpoint looks it up here.
 # Register every new model, one entry per class (sizes/layers go in init kwargs).
 MODEL_REGISTRY: dict[str, type[RepresentationModel]] = {
@@ -261,4 +295,5 @@ MODEL_REGISTRY: dict[str, type[RepresentationModel]] = {
     "ConvOnlyAutoencoder": ConvOnlyAutoencoder,
     "DeepConvOnlyAutoencoder": DeepConvOnlyAutoencoder,
     "SimCLR": SimCLR,
+    "DeepClusterEncoder": DeepClusterEncoder,
 }
